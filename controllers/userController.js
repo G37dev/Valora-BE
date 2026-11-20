@@ -1,4 +1,5 @@
-const { User, KycProfile, Wallet, UserPushToken } = require("../models"); // Pastikan KycProfile dan Wallet di-import
+const { User, KycProfile, Wallet, UserPushToken, AuthIdentity } =
+  require("../models"); // Pastikan KycProfile dan Wallet di-import
 const { sendPushToUser } = require("../services/pushService");
 const { normalizePhone } = require("../services/waOtpService");
 const jwt = require("jsonwebtoken");
@@ -38,6 +39,23 @@ exports.getUser = async (req, res) => {
     // Ubah data instance Sequelize menjadi JSON biasa
     const userData = user.toJSON();
 
+    /*
+     * Provider sign-in yang tertaut ke akun (LOCAL = email+password,
+     * GOOGLE/APPLE = oauth). AUTHENTICATOR/PASSKEY sengaja di-skip —
+     * itu kredensial 2FA, bukan "linked account".
+     */
+    const identities = await AuthIdentity.findAll({
+      where: { coreId },
+      attributes: ["provider"],
+    });
+    const linkedProviders = [
+      ...new Set(
+        identities
+          .map((i) => String(i.provider || "").toUpperCase())
+          .filter((p) => ["LOCAL", "GOOGLE", "APPLE"].includes(p)),
+      ),
+    ];
+
     // Sisipkan properti tambahan untuk frontend
     const responseData = {
       ...userData,
@@ -48,6 +66,7 @@ exports.getUser = async (req, res) => {
         ? userData.Wallet.status === "ACTIVE"
         : false,
       walletAddress: userData.Wallet ? userData.Wallet.address : null,
+      linkedProviders,
     };
 
     // Opsional: Hapus object nested agar response JSON lebih bersih
