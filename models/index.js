@@ -39,6 +39,10 @@ const WaOtpToken = require("./WaOtpToken");
 // Password Reset (forgot-password, multi-channel OTP)
 const PasswordResetToken = require("./PasswordResetToken");
 
+// Live Chat CS
+const SupportConversation = require("./SupportConversation");
+const SupportMessage = require("./SupportMessage");
+
 // Loan V1
 const LoanPosition = require("./LoanPosition");
 const LoanDrawdown = require("./LoanDrawdown");
@@ -398,6 +402,25 @@ UserPushToken.belongsTo(User, {
 });
 
 // ==========================================
+// Live Chat CS
+// ==========================================
+
+SupportConversation.hasMany(SupportMessage, {
+  foreignKey: "conversationId",
+  as: "messages",
+});
+SupportMessage.belongsTo(SupportConversation, {
+  foreignKey: "conversationId",
+  as: "conversation",
+});
+
+SupportConversation.belongsTo(User, {
+  foreignKey: "coreId",
+  targetKey: "coreId",
+  as: "user",
+});
+
+// ==========================================
 // Exports
 // ==========================================
 
@@ -457,6 +480,10 @@ module.exports = {
 
   // Password Reset
   PasswordResetToken,
+
+  // Live Chat CS
+  SupportConversation,
+  SupportMessage,
 
   // Loan V1
   LoanPosition,

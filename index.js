@@ -23,6 +23,8 @@ const {
   LoanEvent,
   LoanPriceTick,
   PasswordResetToken,
+  SupportConversation,
+  SupportMessage,
   LOYALTY_MODELS,
 } = require("./models");
 
@@ -41,6 +43,7 @@ const installmentRoutes = require("./routes/installmentRoutes");
 const clockRoutes = require("./routes/clockRoutes");
 const loanRoutes = require("./routes/loanRoutes");
 const loyaltyRoutes = require("./routes/loyaltyRoutes");
+const supportRoutes = require("./routes/supportRoutes");
 const app = express();
 const PORT = process.env.PORT || 5000;
 app.use(cors());
@@ -106,6 +109,9 @@ async function connectDatabase() {
       await LoanPriceTick.sync();
       // Loyalty & Referral Engine
       for (const model of LOYALTY_MODELS) await model.sync();
+      // Live Chat CS
+      await SupportConversation.sync();
+      await SupportMessage.sync();
     })();
   }
 
@@ -239,6 +245,7 @@ app.use("/api/loans", loanRoutes);
 app.use("/api/rewards", loyaltyRoutes.rewards);
 app.use("/api/referrals", loyaltyRoutes.referrals);
 app.use("/api/membership", loyaltyRoutes.membership);
+app.use("/api/support", supportRoutes);
 
 // ===============================
 // MIDTRANS REDIRECT
