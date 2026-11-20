@@ -19,6 +19,13 @@ const { sendPushToUser } = require("../services/pushService");
 const GREETING_BODY =
   "Halo! Terima kasih sudah menghubungi Valora Support. Ceritakan kendala atau pertanyaanmu — tim kami akan segera membalas.";
 
+// Auto-reply setelah pesan PERTAMA user di room — ekspektasi
+// "admin sedang online membantu yang lain, tunggu sebentar".
+const AUTO_REPLY_BODY =
+  "Terima kasih, pesanmu sudah kami terima! 🙏 Tim Customer Service Valora akan segera online dan membalas — mohon tunggu sebentar ya. Sambil menunggu, kamu bisa tambahkan detail kendala atau info transaksi terkait supaya kami bisa membantu lebih cepat.";
+
+const AUTO_REPLY_NAME = "Valora Assistant";
+
 const DEFAULT_AGENT_NAME = "Valora Support";
 const MAX_BODY = 2000;
 const MAX_PAGE = 100;
@@ -242,6 +249,18 @@ exports.sendUserMessage = async (req, res) => {
     });
     convo.userLastReadAt = msgTs(message);
     await convo.save();
+
+    // Pesan user pertama di room → auto-reply "tunggu admin online".
+    const userMsgCount = await SupportMessage.count({
+      where: { conversationId: convo.id, sender: "user" },
+    });
+    if (userMsgCount === 1) {
+      await insertMessage(convo.id, {
+        sender: "agent",
+        agentName: AUTO_REPLY_NAME,
+        body: AUTO_REPLY_BODY,
+      });
+    }
 
     res.json({ success: true, data: serializeMessage(message) });
   } catch (e) {
