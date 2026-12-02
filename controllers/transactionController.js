@@ -21,6 +21,10 @@ const { getRpcClient } = require("thirdweb/rpc");
 const { cachedBlockNumber } = require("../services/rpcCache");
 const { sepolia } = require("../utils/chain");
 const { transfer, decimals } = require("thirdweb/extensions/erc20");
+const { toTokens } = require("thirdweb/utils");
+const {
+  deriveEarnDebit,
+} = require("../services/earn/earn.blockchain.service");
 const { privateKeyAccount, smartWallet } = require("thirdweb/wallets");
 
 const client = createThirdwebClient({
@@ -142,16 +146,14 @@ exports.getUserTransactions = async (req, res) => {
       order: [["createdAt", "DESC"]],
     });
 
-    if (!transactions.length) {
-      return res.status(200).json({ success: true, data: [] });
-    }
-
     let currentBlock = 0;
-    try {
-      const rpcRequest = getRpcClient({ client, chain: sepolia });
-      currentBlock = await cachedBlockNumber(rpcRequest);
-    } catch (err) {
-      console.error("Gagal mengambil blok terbaru dari RPC:", err.message);
+    if (transactions.length) {
+      try {
+        const rpcRequest = getRpcClient({ client, chain: sepolia });
+        currentBlock = await cachedBlockNumber(rpcRequest);
+      } catch (err) {
+        console.error("Gagal mengambil blok terbaru dari RPC:", err.message);
+      }
     }
 
     const formattedData = await Promise.all(
@@ -248,12 +250,34 @@ exports.getUserTransactions = async (req, res) => {
         [String(p.claimTxHash || "").toLowerCase(), { p, claim: true }],
       ]),
     );
+    const EARN_ASSET_LABELS = {
+      USDT: "USDT",
+      USDC: "USDC",
+      XAUT: "XAUT",
+      GOLD: "VVLR",
+    };
     for (const row of formattedData) {
       if (!String(row.type || "").startsWith("EARN")) continue;
       const hit = earnByHash.get(String(row.tx_hash || "").toLowerCase());
       if (hit?.p) {
-        row.subtitle = `VVLR Earn • ${hit.p.termCode}D`;
+        const assetLabel =
+          EARN_ASSET_LABELS[String(hit.p.asset).toUpperCase()] || hit.p.asset;
+        row.subtitle = `${assetLabel} Earn • ${hit.p.termCode}D`;
         row.earnPositionId = hit.p.id;
+        /*
+         * Row deposit: yang keluar dari wallet = gross (principal +
+         * platform fee on-chain). Timestamp pakai waktu posisi dibuat
+         * (request), bukan block confirm.
+         */
+        if (!hit.claim) {
+          try {
+            const { grossRaw } = await deriveEarnDebit(hit.p);
+            row.amount = toTokens(grossRaw, 6);
+          } catch (e) {
+            console.warn("[Activity] earn gross derive gagal:", e?.message);
+          }
+          row.createdAt = hit.p.createdAt || row.createdAt;
+        }
       }
     }
 
@@ -276,12 +300,12 @@ exports.getUserTransactions = async (req, res) => {
     const itxIds = internalTxs.map((t) => t.id);
     const instPayments = itxIds.length
       ? await InstallmentPayment.findAll({
-          where: { internal_transaction_id: itxIds },
+          where: { internalTransactionId: itxIds },
           include: [{ model: InstallmentPlan, as: "plan", required: false }],
         })
       : [];
     const instByItx = new Map(
-      instPayments.map((p) => [p.internal_transaction_id, p]),
+      instPayments.map((p) => [String(p.internalTransactionId), p]),
     );
 
     const topupIds = internalTxs.map((t) => t.topUpId).filter(Boolean);
@@ -356,9 +380,9 @@ exports.getUserTransactions = async (req, res) => {
       const topup = t.topUpId ? topupById.get(String(t.topUpId)) : null;
 
       let subtitle = null;
-      if (instP?.plan?.plan_type) {
+      if (instP?.plan?.planType) {
         subtitle =
-          instP.plan.plan_type === "FLEXIBLE" ? "Flexible Plan" : "Standard Plan";
+          instP.plan.planType === "FLEXIBLE" ? "Flexible Plan" : "Standard Plan";
       } else if (pos?.collateralAsset) {
         subtitle = `${pos.collateralAsset} Pawn`;
       } else if (topup) {
